@@ -1,5 +1,6 @@
 package com.example.service
 
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -93,7 +94,11 @@ class CameraHardwareController(private val context: Context) {
         imageCapture = capture
 
         val recorder = Recorder.Builder()
-          .setQualitySelector(QualitySelector.from(Quality.HD))
+          .setQualitySelector(
+            QualitySelector.fromOrderedList(
+              listOf(Quality.FHD, Quality.HD, Quality.SD)
+            )
+          )
           .build()
         val vidCap = VideoCapture.withOutput(recorder)
         videoCapture = vidCap
@@ -118,6 +123,7 @@ class CameraHardwareController(private val context: Context) {
           cameraSelector,
           preview,
           capture,
+          vidCap,
           imageAnalysis
         )
 
@@ -263,14 +269,19 @@ class CameraHardwareController(private val context: Context) {
     onVideoSaved: (Uri, String, Int) -> Unit,
     onError: (Exception) -> Unit
   ) {
-    val vidCap = videoCapture ?: return
-    val fileName = "VID_${System.currentTimeMillis()}.MP4"
+    if (_isRecordingVideo.value || activeRecording != null) return
+    val vidCap = videoCapture ?: run {
+      onError(IllegalStateException("Video capture is not bound to the camera"))
+      return
+    }
+    val fileName = "VID_${System.currentTimeMillis()}.mp4"
 
     val contentValues = ContentValues().apply {
       put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
       put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/SpectraAI")
+        put(MediaStore.Video.Media.IS_PENDING, 1)
       }
     }
 
@@ -281,9 +292,13 @@ class CameraHardwareController(private val context: Context) {
 
     val startTime = System.currentTimeMillis()
 
-    activeRecording = vidCap.output
-      .prepareRecording(context, mediaStoreOutput)
-      .start(ContextCompat.getMainExecutor(context)) { recordEvent ->
+    try {
+      var pendingRecording = vidCap.output.prepareRecording(context, mediaStoreOutput)
+      if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        pendingRecording = pendingRecording.withAudioEnabled()
+      }
+
+      activeRecording = pendingRecording.start(ContextCompat.getMainExecutor(context)) { recordEvent ->
         when (recordEvent) {
           is VideoRecordEvent.Start -> {
             _isRecordingVideo.value = true
@@ -291,15 +306,38 @@ class CameraHardwareController(private val context: Context) {
           is VideoRecordEvent.Finalize -> {
             _isRecordingVideo.value = false
             if (!recordEvent.hasError()) {
-              val durationSec = ((System.currentTimeMillis() - startTime) / 1000).toInt()
+              val durationSec = ((System.currentTimeMillis() - startTime) / 1000).toInt().coerceAtLeast(1)
               val uri = recordEvent.outputResults.outputUri
+              publishVideo(uri)
               onVideoSaved(uri, fileName, durationSec)
             } else {
-              onError(Exception("Video recording failed with error code: ${recordEvent.error}"))
+              val error = Exception("Video recording failed with error code: ${recordEvent.error}")
+              Log.e("CameraHardware", error.message.orEmpty(), error)
+              onError(error)
             }
+            activeRecording = null
           }
         }
       }
+    } catch (exception: Exception) {
+      activeRecording = null
+      _isRecordingVideo.value = false
+      Log.e("CameraHardware", "Unable to start video recording", exception)
+      onError(exception)
+    }
+  }
+
+  private fun publishVideo(uri: Uri) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      runCatching {
+        context.contentResolver.update(
+          uri,
+          ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) },
+          null,
+          null
+        )
+      }.onFailure { Log.w("CameraHardware", "Could not publish video URI", it) }
+    }
   }
 
   fun stopVideoRecording() {

@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -174,8 +175,15 @@ fun CameraScreen(
         // Live Filter Tint Overlay
         Canvas(modifier = Modifier.fillMaxSize()) {
           if (!uiState.isComparingFilter) {
+            if (uiState.selectedFilter.isMonochrome) {
+              drawRect(
+                color = Color.Gray.copy(alpha = 0.35f * uiState.filterIntensity),
+                size = size,
+                blendMode = BlendMode.Saturation
+              )
+            }
             drawRect(
-              color = uiState.selectedFilter.accentColor.copy(alpha = 0.12f * uiState.filterIntensity),
+              color = uiState.selectedFilter.accentColor.copy(alpha = 0.18f * uiState.filterIntensity),
               size = size
             )
           }

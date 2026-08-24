@@ -36,6 +36,7 @@ import com.example.service.GeminiPhotoDirector
 import com.example.service.MediaRepository
 import com.example.service.PhotoCritiqueResult
 import com.example.service.SunTrackerService
+import com.example.service.VideoEditingEngine
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -550,7 +551,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           border = if (state.currentMode == CameraMode.CINEMA_SCOPE) FilmFrameBorder.CINEMA_BARS else state.frameBorder
         )
       },
-      onError = {}
+      onError = { error ->
+        videoTimerJob?.cancel()
+        audioMeterJob?.cancel()
+        _uiState.value = _uiState.value.copy(isRecordingVideo = false, videoRecordingSeconds = 0)
+        android.widget.Toast.makeText(
+          getApplication(),
+          "Video recording failed: ${error.message ?: "camera unavailable"}",
+          android.widget.Toast.LENGTH_LONG
+        ).show()
+      }
     )
 
     videoTimerJob = viewModelScope.launch {
@@ -578,6 +588,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     cameraHardware.stopVideoRecording()
     videoTimerJob?.cancel()
     audioMeterJob?.cancel()
+  }
+
+  fun exportVideoEdit(
+    mediaItem: MediaItem,
+    startSeconds: Float,
+    endSeconds: Float,
+    muteAudio: Boolean,
+    playbackSpeed: Float,
+    filterId: String,
+    filterIntensity: Float,
+    onComplete: (Boolean) -> Unit = {}
+  ) {
+    val sourceUri = mediaItem.uri
+    if (sourceUri == null) {
+      onComplete(false)
+      return
+    }
+    viewModelScope.launch {
+      val exported = VideoEditingEngine.exportVideo(
+        context = getApplication(),
+        sourceUri = sourceUri,
+        startSeconds = startSeconds,
+        endSeconds = endSeconds,
+        muteAudio = muteAudio,
+        playbackSpeed = playbackSpeed
+      )
+      if (exported != null) {
+        val (uri, fileName) = exported
+        repository.addCapturedMedia(
+          isVideo = true,
+          uri = uri,
+          fileName = fileName,
+          filterId = filterId,
+          filterIntensity = filterIntensity,
+          recipeName = "Edited Video",
+          aiScene = mediaItem.aiScene,
+          score = mediaItem.compositionScore,
+          durationSeconds = (endSeconds - startSeconds).coerceAtLeast(1f).toInt(),
+          iso = mediaItem.iso,
+          shutterSpeed = mediaItem.shutterSpeed,
+          ev = mediaItem.ev,
+          dateStamp = mediaItem.dateStampStyle,
+          border = mediaItem.frameBorder
+        )
+        onComplete(true)
+      } else {
+        onComplete(false)
+      }
+    }
   }
 
   // --- Gemini AI Critique Request ---

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.widget.VideoView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,6 +50,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -67,6 +69,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -160,20 +163,37 @@ fun MediaViewerScreen(
         contentAlignment = Alignment.Center
       ) {
         if (item.uri != null) {
-          coil.compose.AsyncImage(
-            model = item.uri,
-            contentDescription = item.fileName,
-            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            modifier = Modifier
-              .fillMaxSize()
-              .padding(vertical = 50.dp)
-              .graphicsLayer(
-                scaleX = scale,
-                scaleY = scale,
-                translationX = offset.x,
-                translationY = offset.y
-              )
-          )
+          if (item.isVideo) {
+            VideoPreview(
+              uri = item.uri,
+              filter = filter,
+              intensity = item.filterIntensity,
+              modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 50.dp)
+                .graphicsLayer(
+                  scaleX = scale,
+                  scaleY = scale,
+                  translationX = offset.x,
+                  translationY = offset.y
+                )
+            )
+          } else {
+            coil.compose.AsyncImage(
+              model = item.uri,
+              contentDescription = item.fileName,
+              contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+              modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 50.dp)
+                .graphicsLayer(
+                  scaleX = scale,
+                  scaleY = scale,
+                  translationX = offset.x,
+                  translationY = offset.y
+                )
+            )
+          }
         } else {
           Canvas(
             modifier = Modifier
@@ -596,6 +616,72 @@ fun MediaViewerScreen(
         mediaItem = currentItem,
         viewModel = viewModel,
         onDismiss = { showPolaroidDialog = false }
+      )
+    }
+  }
+}
+
+
+@Composable
+private fun VideoPreview(
+  uri: android.net.Uri,
+  filter: com.example.model.FilmFilter,
+  intensity: Float,
+  modifier: Modifier = Modifier
+) {
+  var videoView by remember { mutableStateOf<VideoView?>(null) }
+  var isPlaying by remember { mutableStateOf(false) }
+
+  DisposableEffect(Unit) {
+    onDispose { videoView?.stopPlayback() }
+  }
+
+  Box(modifier = modifier, contentAlignment = Alignment.Center) {
+    AndroidView(
+      factory = { ctx ->
+        VideoView(ctx).apply {
+          setBackgroundColor(android.graphics.Color.BLACK)
+          setVideoURI(uri)
+          setOnPreparedListener { it.isLooping = false }
+          setOnCompletionListener { isPlaying = false }
+          setOnErrorListener { _, _, _ ->
+            isPlaying = false
+            true
+          }
+          videoView = this
+        }
+      },
+      update = { videoView = it },
+      modifier = Modifier.fillMaxSize()
+    )
+    if (filter.id != "none") {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        if (filter.isMonochrome) drawRect(Color.Gray.copy(alpha = 0.30f * intensity))
+        drawRect(filter.accentColor.copy(alpha = 0.22f * intensity))
+      }
+    }
+    IconButton(
+      onClick = {
+        val player = videoView ?: return@IconButton
+        if (isPlaying) {
+          player.pause()
+          isPlaying = false
+        } else {
+          player.start()
+          isPlaying = true
+        }
+      },
+      modifier = Modifier
+        .size(64.dp)
+        .clip(CircleShape)
+        .background(Color.Black.copy(alpha = 0.65f))
+        .border(2.dp, Color.White, CircleShape)
+    ) {
+      Icon(
+        imageVector = Icons.Default.PlayArrow,
+        contentDescription = "Play video",
+        tint = Color.White,
+        modifier = Modifier.size(36.dp)
       )
     }
   }
