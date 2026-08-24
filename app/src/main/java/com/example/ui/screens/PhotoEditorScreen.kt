@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,30 +19,36 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BrandingWatermark
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Filter
 import androidx.compose.material.icons.filled.Flare
+import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
@@ -58,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -98,11 +106,23 @@ fun PhotoEditorScreen(
   var isHoldingCompare by remember { mutableStateOf(false) }
 
   var activeTab by remember { mutableIntStateOf(0) }
-  val toolTabs = listOf("ADJUST", "FILTERS", "RETRO LAB", "CROP", "AI MAGIC")
+  val toolTabs = listOf("ADJUST", "FILTERS", "HSL COLOR", "CURVES", "RETRO LAB", "GEOMETRY", "AI MAGIC")
 
   // Sub-tools for adjust tab
   var activeAdjustKey by remember { mutableStateOf("Exposure") }
-  val adjustKeys = listOf("Exposure", "Contrast", "Highlights", "Shadows", "Warmth", "Saturation", "Vignette", "Grain", "Halation")
+  val adjustKeys = listOf("Exposure", "Contrast", "Highlights", "Shadows", "Warmth", "Saturation", "Vignette", "Grain", "Halation", "Sharpness")
+
+  // HSL Colors
+  val hslColors = listOf("Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Magenta")
+  var selectedHslColor by remember { mutableStateOf("Orange") }
+
+  // Watermark styles
+  val watermarkStyles = listOf(
+    "NONE" to "None",
+    "SHOT_ON_SPECTRA" to "Spectra 50mm f/1.4",
+    "HASSELBLAD_BAR" to "Classic Film Bar",
+    "SIGNATURE" to "Artist Signature"
+  )
 
   fun pushHistory(newEdits: EditInstruction) {
     edits = newEdits
@@ -195,14 +215,14 @@ fun PhotoEditorScreen(
       }
     }
 
-    // 2. Photo Canvas with Real-Time Retro Stamps & Borders Preview
+    // 2. Photo Canvas with Real-Time Retro Stamps, Watermark & Adjustments Preview
     Box(
       modifier = Modifier
         .weight(1f)
         .fillMaxWidth()
-        .padding(horizontal = 16.dp, vertical = 8.dp)
+        .padding(horizontal = 16.dp, vertical = 4.dp)
         .clip(RoundedCornerShape(20.dp))
-        .background(Color(0xFF13131A))
+        .background(Color(0xFF101016))
         .border(1.dp, HighDensityOutlineVariant, RoundedCornerShape(20.dp))
         .pointerInput(Unit) {
           detectTapGestures(
@@ -223,9 +243,22 @@ fun PhotoEditorScreen(
           modifier = Modifier
             .fillMaxSize()
             .padding(12.dp)
+            .graphicsLayer(
+              rotationZ = edits.rotationDegrees + edits.straightenAngle,
+              scaleX = if (edits.flipHorizontal) -1f else 1f,
+              scaleY = if (edits.flipVertical) -1f else 1f
+            )
         )
       } else {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(
+          modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer(
+              rotationZ = edits.rotationDegrees + edits.straightenAngle,
+              scaleX = if (edits.flipHorizontal) -1f else 1f,
+              scaleY = if (edits.flipVertical) -1f else 1f
+            )
+        ) {
           val w = size.width
           val h = size.height
 
@@ -246,142 +279,146 @@ fun PhotoEditorScreen(
         }
       }
 
-      // Dynamic Adjustments Overlay
+      // Dynamic Adjustments Overlay (Vignette, Light Leak, Grain, Anamorphic Flare)
       Canvas(modifier = Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
 
-        if (!isHoldingCompare) {
-          if (edits.warmth != 0f) {
-            val warmthAlpha = (kotlin.math.abs(edits.warmth) / 100f * 0.2f)
-            val tintColor = if (edits.warmth > 0) Color(0xFFFFB74D) else Color(0xFF64B5F6)
-            drawRect(color = tintColor.copy(alpha = warmthAlpha))
-          }
-          if (edits.vignette > 0f) {
-            drawCircle(
-              color = Color.Black.copy(alpha = edits.vignette / 100f * 0.4f),
-              radius = w * 0.5f,
-              center = Offset(w * 0.5f, h * 0.5f)
+        // Vignette
+        if (edits.vignette > 0f && !isHoldingCompare) {
+          drawRect(
+            brush = Brush.radialGradient(
+              colors = listOf(Color.Transparent, Color.Black.copy(alpha = (edits.vignette / 100f).coerceIn(0f, 0.85f))),
+              center = Offset(w * 0.5f, h * 0.5f),
+              radius = w * 0.7f
             )
-          }
-          if (edits.filterId != "none") {
-            drawRect(
-              color = baseFilter.accentColor.copy(alpha = 0.12f * edits.filterIntensity),
-              size = size
-            )
-          }
-          if (edits.halation > 0f) {
-            drawCircle(
-              color = Color(0xFFEF4444).copy(alpha = edits.halation / 100f * 0.25f),
-              radius = w * 0.35f,
-              center = Offset(w * 0.5f, h * 0.45f)
-            )
-          }
-          if (edits.anamorphicFlare) {
-            drawLine(
-              color = Color(0xFF38BDF8).copy(alpha = 0.7f),
-              start = Offset(0f, h * 0.5f),
-              end = Offset(w, h * 0.5f),
-              strokeWidth = 3f
-            )
-          }
+          )
+        }
+
+        // Anamorphic Blue Streak Flare
+        if (edits.anamorphicFlare && !isHoldingCompare) {
+          drawLine(
+            brush = Brush.horizontalGradient(
+              colors = listOf(Color.Transparent, Color(0xFF00E5FF).copy(alpha = 0.85f), Color.White, Color(0xFF00E5FF).copy(alpha = 0.85f), Color.Transparent),
+              startX = 0f,
+              endX = w
+            ),
+            start = Offset(0f, h * 0.45f),
+            end = Offset(w, h * 0.45f),
+            strokeWidth = 3.dp.toPx()
+          )
+        }
+
+        // Light Leak Glow
+        if (edits.halation > 0f && !isHoldingCompare) {
+          drawCircle(
+            brush = Brush.radialGradient(
+              colors = listOf(Color(0xFFFF5722).copy(alpha = (edits.halation / 100f).coerceIn(0f, 0.6f)), Color.Transparent),
+              center = Offset(w * 0.15f, h * 0.15f),
+              radius = w * 0.6f
+            ),
+            radius = w * 0.6f,
+            center = Offset(w * 0.15f, h * 0.15f)
+          )
         }
       }
 
-      // Live Date Stamp Preview
-      if (edits.dateStamp != DateStampStyle.OFF && !isHoldingCompare) {
+      // Pro Lens Watermark / EXIF Badge Overlay
+      if (edits.watermarkStyle != "NONE" && !isHoldingCompare) {
         Box(
           modifier = Modifier
             .align(Alignment.BottomEnd)
             .padding(16.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color.Black.copy(alpha = 0.65f))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-          Text(
-            text = edits.dateStamp.patternExample,
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-            color = Color(0xFFFF9500),
-            fontWeight = FontWeight.Bold
-          )
-        }
-      }
-
-      // Live Frame Border Preview
-      if (edits.frameBorder != FilmFrameBorder.NONE && !isHoldingCompare) {
-        Box(
-          modifier = Modifier
-            .align(Alignment.TopStart)
-            .padding(16.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(Color.Black.copy(alpha = 0.7f))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .background(Color.Black.copy(alpha = 0.75f))
+            .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-          Text(
-            text = "BORDER: ${edits.frameBorder.displayName.uppercase()}",
-            style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFFFBBF24),
-            fontWeight = FontWeight.Bold
-          )
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(imageVector = Icons.Default.BrandingWatermark, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(13.dp))
+            Text(
+              text = when (edits.watermarkStyle) {
+                "SHOT_ON_SPECTRA" -> "SHOT ON SPECTRA 50mm f/1.4"
+                "HASSELBLAD_BAR" -> "SPECTRA CINE • ISO ${mediaItem.iso}"
+                "SIGNATURE" -> "© SPECTRA MASTER LAB"
+                else -> ""
+              },
+              style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+              color = Color.White,
+              fontWeight = FontWeight.Bold
+            )
+          }
         }
       }
 
-      // Comparison pill overlay
-      if (isHoldingCompare) {
-        Box(
-          modifier = Modifier
-            .align(Alignment.Center)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.Black.copy(alpha = 0.8f))
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-        ) {
-          Text("ORIGINAL UNEDITED", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
-        }
-      } else {
+      // Date Stamp Overlay
+      if (edits.dateStamp != DateStampStyle.OFF && !isHoldingCompare) {
         Text(
-          text = "Hold photo to compare",
-          style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-          color = Color.White.copy(alpha = 0.5f),
+          text = edits.dateStamp.displayName.replace(" Orange", "").replace(" Gold", "").replace(" Red", ""),
+          style = MaterialTheme.typography.titleMedium.copy(
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp
+          ),
+          color = Color(0xFFFF9500),
           modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(bottom = 8.dp)
+            .align(Alignment.BottomEnd)
+            .padding(bottom = if (edits.watermarkStyle != "NONE") 52.dp else 16.dp, end = 16.dp)
+        )
+      }
+
+      // Hold to Compare Pill Indicator
+      Box(
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .padding(top = 10.dp)
+          .clip(RoundedCornerShape(12.dp))
+          .background(if (isHoldingCompare) HighDensityPrimary else Color.Black.copy(alpha = 0.6f))
+          .padding(horizontal = 10.dp, vertical = 4.dp)
+      ) {
+        Text(
+          text = if (isHoldingCompare) "ORIGINAL RAW" else "HOLD TO COMPARE",
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+          color = Color.White,
+          fontWeight = FontWeight.Bold
         )
       }
     }
 
-    // 3. High Density Tool Controls Area
+    // 3. Modern Editing Control Deck
     Box(
       modifier = Modifier
         .fillMaxWidth()
         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
         .background(HighDensitySurface)
-        .border(1.dp, HighDensityOutlineVariant, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-        .padding(16.dp)
+        .border(1.dp, HighDensityOutline, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+        .padding(top = 10.dp, start = 14.dp, end = 14.dp, bottom = 12.dp)
     ) {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Tab Selector (ADJUST, FILTERS, RETRO LAB, CROP, AI MAGIC)
-        TabRow(
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Tab Navigation
+        ScrollableTabRow(
           selectedTabIndex = activeTab,
+          edgePadding = 0.dp,
           containerColor = Color.Transparent,
+          divider = {},
           indicator = { tabPositions ->
             TabRowDefaults.SecondaryIndicator(
               modifier = Modifier.tabIndicatorOffset(tabPositions[activeTab]),
-              height = 2.dp,
+              height = 2.5.dp,
               color = HighDensityPrimary
             )
-          },
-          divider = {}
+          }
         ) {
-          toolTabs.forEachIndexed { idx, label ->
-            val isSelected = activeTab == idx
+          toolTabs.forEachIndexed { index, title ->
+            val isSelected = activeTab == index
             Tab(
               selected = isSelected,
-              onClick = { activeTab = idx },
+              onClick = { activeTab = index },
               text = {
                 Text(
-                  text = label,
+                  text = title,
                   style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                   ),
                   color = if (isSelected) HighDensityPrimary else HighDensityOnSurfaceVariant
@@ -391,7 +428,7 @@ fun PhotoEditorScreen(
           }
         }
 
-        // Sub-tool content based on activeTab
+        // Sub Tools Container
         when (activeTab) {
           0 -> {
             // ADJUST TOOLS
@@ -401,7 +438,6 @@ fun PhotoEditorScreen(
                   val isSelected = activeAdjustKey == key
                   Box(
                     modifier = Modifier
-                      .testTag("adjust_chip_${key.lowercase()}")
                       .clip(RoundedCornerShape(12.dp))
                       .background(if (isSelected) HighDensityPrimaryContainer else Color.White)
                       .border(1.dp, if (isSelected) HighDensityPrimary else HighDensityOutlineVariant, RoundedCornerShape(12.dp))
@@ -409,16 +445,16 @@ fun PhotoEditorScreen(
                       .padding(horizontal = 10.dp, vertical = 6.dp)
                   ) {
                     Text(
-                      text = key.uppercase(),
+                      text = key,
                       style = MaterialTheme.typography.labelSmall,
                       color = if (isSelected) HighDensityOnPrimaryContainer else HighDensityOnSurfaceVariant,
-                      fontWeight = FontWeight.Bold
+                      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                     )
                   }
                 }
               }
 
-              val currentValue = when (activeAdjustKey) {
+              val currentVal = when (activeAdjustKey) {
                 "Exposure" -> edits.exposure
                 "Contrast" -> edits.contrast
                 "Highlights" -> edits.highlights
@@ -428,6 +464,7 @@ fun PhotoEditorScreen(
                 "Vignette" -> edits.vignette
                 "Grain" -> edits.grain
                 "Halation" -> edits.halation
+                "Sharpness" -> edits.sharpness
                 else -> 0f
               }
 
@@ -437,7 +474,7 @@ fun PhotoEditorScreen(
                 verticalAlignment = Alignment.CenterVertically
               ) {
                 Text(
-                  text = "$activeAdjustKey: ${currentValue.toInt()}",
+                  text = "$activeAdjustKey: ${currentVal.toInt()}",
                   style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                   color = HighDensityPrimary,
                   fontWeight = FontWeight.Bold
@@ -445,7 +482,7 @@ fun PhotoEditorScreen(
               }
 
               Slider(
-                value = currentValue,
+                value = currentVal,
                 onValueChange = { newVal ->
                   val updated = when (activeAdjustKey) {
                     "Exposure" -> edits.copy(exposure = newVal)
@@ -457,20 +494,19 @@ fun PhotoEditorScreen(
                     "Vignette" -> edits.copy(vignette = newVal)
                     "Grain" -> edits.copy(grain = newVal)
                     "Halation" -> edits.copy(halation = newVal)
+                    "Sharpness" -> edits.copy(sharpness = newVal)
                     else -> edits
                   }
                   pushHistory(updated)
                 },
                 valueRange = -100f..100f,
-                colors = SliderDefaults.colors(
-                  thumbColor = HighDensityPrimary,
-                  activeTrackColor = HighDensityPrimary
-                )
+                colors = SliderDefaults.colors(thumbColor = HighDensityPrimary, activeTrackColor = HighDensityPrimary)
               )
             }
           }
+
           1 -> {
-            // FILTERS & INTENSITY
+            // FILTERS & LUT INTENSITY
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
               LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(FilmFilterRepository.ALL_FILTERS) { filter ->
@@ -498,16 +534,152 @@ fun PhotoEditorScreen(
                 value = edits.filterIntensity,
                 onValueChange = { pushHistory(edits.copy(filterIntensity = it)) },
                 valueRange = 0f..1f,
-                colors = SliderDefaults.colors(
-                  thumbColor = HighDensityPrimary,
-                  activeTrackColor = HighDensityPrimary
-                )
+                colors = SliderDefaults.colors(thumbColor = HighDensityPrimary, activeTrackColor = HighDensityPrimary)
               )
             }
           }
+
           2 -> {
-            // RETRO LAB (Date Stamps & Vintage Borders & Anamorphic Flare)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // HSL COLOR TUNER
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text(
+                text = "SELECT COLOR CHANNEL",
+                style = MaterialTheme.typography.labelSmall,
+                color = HighDensityOnSurfaceVariant,
+                fontWeight = FontWeight.Bold
+              )
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(hslColors) { colorName ->
+                  val isSelected = selectedHslColor == colorName
+                  val chipColor = when (colorName) {
+                    "Red" -> Color(0xFFEF4444)
+                    "Orange" -> Color(0xFFF97316)
+                    "Yellow" -> Color(0xFFEAB308)
+                    "Green" -> Color(0xFF22C55E)
+                    "Cyan" -> Color(0xFF06B6D4)
+                    "Blue" -> Color(0xFF3B82F6)
+                    "Magenta" -> Color(0xFFD946EF)
+                    else -> Color.Gray
+                  }
+
+                  Box(
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(12.dp))
+                      .background(if (isSelected) chipColor.copy(alpha = 0.2f) else Color.White)
+                      .border(1.5.dp, if (isSelected) chipColor else HighDensityOutlineVariant, RoundedCornerShape(12.dp))
+                      .clickable { selectedHslColor = colorName }
+                      .padding(horizontal = 10.dp, vertical = 6.dp)
+                  ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                      Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(chipColor))
+                      Text(
+                        text = colorName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSelected) chipColor else HighDensityOnSurfaceVariant,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                      )
+                    }
+                  }
+                }
+              }
+
+              // HSL Hue Shift Slider
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text(
+                  text = "$selectedHslColor Hue Shift: ${edits.hslHueShift.toInt()}°",
+                  style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                  color = HighDensityPrimary
+                )
+              }
+              Slider(
+                value = edits.hslHueShift,
+                onValueChange = { pushHistory(edits.copy(hslHueShift = it, activeHslColor = selectedHslColor)) },
+                valueRange = -50f..50f,
+                colors = SliderDefaults.colors(thumbColor = HighDensityPrimary, activeTrackColor = HighDensityPrimary)
+              )
+            }
+          }
+
+          3 -> {
+            // TONE CURVES & SPLIT TONING
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text(
+                text = "CINEMATIC TONE CURVES",
+                style = MaterialTheme.typography.labelSmall,
+                color = HighDensityOnSurfaceVariant,
+                fontWeight = FontWeight.Bold
+              )
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                // Shadows Curve
+                Box(
+                  modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White)
+                    .border(1.dp, HighDensityOutlineVariant, RoundedCornerShape(12.dp))
+                    .padding(8.dp)
+                ) {
+                  Column {
+                    Text("Shadows", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = Color.Gray)
+                    Slider(
+                      value = edits.curveShadows,
+                      onValueChange = { pushHistory(edits.copy(curveShadows = it)) },
+                      valueRange = -50f..50f
+                    )
+                  }
+                }
+
+                // Midtones Curve
+                Box(
+                  modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White)
+                    .border(1.dp, HighDensityOutlineVariant, RoundedCornerShape(12.dp))
+                    .padding(8.dp)
+                ) {
+                  Column {
+                    Text("Midtones", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = Color.Gray)
+                    Slider(
+                      value = edits.curveMidtones,
+                      onValueChange = { pushHistory(edits.copy(curveMidtones = it)) },
+                      valueRange = -50f..50f
+                    )
+                  }
+                }
+
+                // Highlights Curve
+                Box(
+                  modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White)
+                    .border(1.dp, HighDensityOutlineVariant, RoundedCornerShape(12.dp))
+                    .padding(8.dp)
+                ) {
+                  Column {
+                    Text("Highlights", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = Color.Gray)
+                    Slider(
+                      value = edits.curveHighlights,
+                      onValueChange = { pushHistory(edits.copy(curveHighlights = it)) },
+                      valueRange = -50f..50f
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          4 -> {
+            // RETRO LAB (Date Stamps, Borders, Anamorphic Flare, Light Leaks)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Text(
                 text = "DATE STAMP STYLE",
                 style = MaterialTheme.typography.labelSmall,
@@ -562,81 +734,123 @@ fun PhotoEditorScreen(
                 }
               }
 
-              // Anamorphic Blue Streak Flare Toggle
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(12.dp))
-                  .background(if (edits.anamorphicFlare) HighDensityPrimaryContainer else Color.White)
-                  .border(1.dp, if (edits.anamorphicFlare) HighDensityPrimary else HighDensityOutlineVariant, RoundedCornerShape(12.dp))
-                  .clickable { pushHistory(edits.copy(anamorphicFlare = !edits.anamorphicFlare)) }
-                  .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                  Icon(imageVector = Icons.Default.Flare, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
-                  Text(text = "Anamorphic Blue Streak Flare", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                }
-                HighDensityStatusBadge(text = if (edits.anamorphicFlare) "ACTIVE" else "OFF", isSuccess = edits.anamorphicFlare)
-              }
-
-              // Light Leaks & Vintage Dust Toggle
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(12.dp))
-                  .background(if (edits.halation > 20f) HighDensityPrimaryContainer else Color.White)
-                  .border(1.dp, if (edits.halation > 20f) HighDensityPrimary else HighDensityOutlineVariant, RoundedCornerShape(12.dp))
-                  .clickable {
-                    val nextHal = if (edits.halation > 20f) 0f else 65f
-                    pushHistory(edits.copy(halation = nextHal, grain = if (nextHal > 0) 35f else edits.grain))
-                  }
-                  .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                  Icon(imageVector = Icons.Default.Flare, contentDescription = null, tint = Color(0xFFFF7043), modifier = Modifier.size(18.dp))
-                  Text(text = "Analog Light Leak & Dust Overlay", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                }
-                HighDensityStatusBadge(text = if (edits.halation > 20f) "ACTIVE" else "OFF", isSuccess = edits.halation > 20f)
-              }
-            }
-          }
-          3 -> {
-            // CROP & ROTATE
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              val cropRatios = listOf("Original", "1:1", "4:5", "3:4", "9:16", "16:9", "2.39:1")
-              cropRatios.forEach { ratio ->
-                val isSelected = edits.cropRatio == ratio
+              // Anamorphic Flare & Light Leaks
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Box(
                   modifier = Modifier
+                    .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (isSelected) HighDensityPrimaryContainer else Color.White)
-                    .border(1.dp, if (isSelected) HighDensityPrimary else HighDensityOutlineVariant, RoundedCornerShape(12.dp))
-                    .clickable { pushHistory(edits.copy(cropRatio = ratio)) }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .background(if (edits.anamorphicFlare) HighDensityPrimaryContainer else Color.White)
+                    .border(1.dp, if (edits.anamorphicFlare) HighDensityPrimary else HighDensityOutlineVariant, RoundedCornerShape(12.dp))
+                    .clickable { pushHistory(edits.copy(anamorphicFlare = !edits.anamorphicFlare)) }
+                    .padding(10.dp)
                 ) {
-                  Text(
-                    text = ratio,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isSelected) HighDensityOnPrimaryContainer else HighDensityOnSurfaceVariant
-                  )
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(imageVector = Icons.Default.Flare, contentDescription = null, tint = Color(0xFF00E5FF), modifier = Modifier.size(16.dp))
+                    Text("Anamorphic Flare", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                  }
                 }
-              }
-              IconButton(
-                onClick = { pushHistory(edits.copy(rotationDegrees = (edits.rotationDegrees + 90f) % 360f)) }
-              ) {
-                Icon(imageVector = Icons.Default.RotateRight, contentDescription = "Rotate")
+
+                Box(
+                  modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (edits.halation > 20f) HighDensityPrimaryContainer else Color.White)
+                    .border(1.dp, if (edits.halation > 20f) HighDensityPrimary else HighDensityOutlineVariant, RoundedCornerShape(12.dp))
+                    .clickable {
+                      val nextHal = if (edits.halation > 20f) 0f else 65f
+                      pushHistory(edits.copy(halation = nextHal, grain = if (nextHal > 0) 35f else edits.grain))
+                    }
+                    .padding(10.dp)
+                ) {
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(imageVector = Icons.Default.Flare, contentDescription = null, tint = Color(0xFFFF7043), modifier = Modifier.size(16.dp))
+                    Text("Vintage Dust & Leak", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                  }
+                }
               }
             }
           }
-          4 -> {
+
+          5 -> {
+            // GEOMETRY, PERSPECTIVE & WATERMARKS
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text("CROP RATIO & ROTATION", style = MaterialTheme.typography.labelSmall, color = HighDensityOnSurfaceVariant, fontWeight = FontWeight.Bold)
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val cropRatios = listOf("Original", "1:1", "4:5", "3:4", "9:16", "16:9", "2.39:1")
+                items(cropRatios) { ratio ->
+                  val isSelected = edits.cropRatio == ratio
+                  Box(
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(if (isSelected) HighDensityPrimaryContainer else Color.White)
+                      .border(1.dp, if (isSelected) HighDensityPrimary else HighDensityOutlineVariant, RoundedCornerShape(10.dp))
+                      .clickable { pushHistory(edits.copy(cropRatio = ratio)) }
+                      .padding(horizontal = 8.dp, vertical = 6.dp)
+                  ) {
+                    Text(
+                      text = ratio,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = if (isSelected) HighDensityOnPrimaryContainer else HighDensityOnSurfaceVariant
+                    )
+                  }
+                }
+              }
+
+              // Transform Buttons (Rotate, Flip H, Flip V)
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                Button(
+                  onClick = { pushHistory(edits.copy(rotationDegrees = (edits.rotationDegrees + 90f) % 360f)) },
+                  colors = ButtonDefaults.buttonColors(containerColor = HighDensitySurfaceVariant),
+                  shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier.weight(1f)
+                ) {
+                  Icon(imageVector = Icons.Default.RotateRight, contentDescription = "Rotate", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("Rotate 90°", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                }
+
+                Button(
+                  onClick = { pushHistory(edits.copy(flipHorizontal = !edits.flipHorizontal)) },
+                  colors = ButtonDefaults.buttonColors(containerColor = HighDensitySurfaceVariant),
+                  shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier.weight(1f)
+                ) {
+                  Icon(imageVector = Icons.Default.Flip, contentDescription = "Flip", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("Flip H", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                }
+              }
+
+              // Pro Watermark Badge Selector
+              Text("PRO LENS EXIF WATERMARK", style = MaterialTheme.typography.labelSmall, color = HighDensityOnSurfaceVariant, fontWeight = FontWeight.Bold)
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(watermarkStyles) { (styleKey, label) ->
+                  val isSelected = edits.watermarkStyle == styleKey
+                  Box(
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(if (isSelected) HighDensityPrimaryContainer else Color.White)
+                      .border(1.dp, if (isSelected) HighDensityPrimary else HighDensityOutlineVariant, RoundedCornerShape(10.dp))
+                      .clickable { pushHistory(edits.copy(watermarkStyle = styleKey)) }
+                      .padding(horizontal = 8.dp, vertical = 6.dp)
+                  ) {
+                    Text(
+                      text = label,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = if (isSelected) HighDensityOnPrimaryContainer else HighDensityOnSurfaceVariant,
+                      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          6 -> {
             // AI MAGIC TOOLS
             Row(
               modifier = Modifier.fillMaxWidth(),

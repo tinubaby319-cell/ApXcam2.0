@@ -1,22 +1,30 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +37,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
@@ -40,11 +49,13 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +78,7 @@ import com.example.model.MediaItem
 import com.example.ui.components.AiCritiqueDialog
 import com.example.ui.components.HighDensityMetricCard
 import com.example.ui.components.HighDensityStatusBadge
+import com.example.ui.components.RgbHistogramView
 import com.example.ui.theme.AiCyan
 import com.example.ui.theme.HighDensityOnPrimaryContainer
 import com.example.ui.theme.HighDensityOnSurfaceVariant
@@ -76,6 +88,7 @@ import com.example.ui.theme.HighDensityPrimaryContainer
 import com.example.ui.theme.HighDensitySurface
 import com.example.viewmodel.AppScreen
 import com.example.viewmodel.MainViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,13 +99,24 @@ fun MediaViewerScreen(
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
-  val uiState by viewModel.uiState.collectAsState()
+  val coroutineScope = rememberCoroutineScope()
   val initialIdx = mediaList.indexOfFirst { it.id == initialItem.id }.coerceAtLeast(0)
   val pagerState = rememberPagerState(initialPage = initialIdx, pageCount = { mediaList.size })
   val currentItem = mediaList.getOrNull(pagerState.currentPage) ?: initialItem
+  val filmstripListState = rememberLazyListState()
+
   var showInfoSheet by remember { mutableStateOf(false) }
   var showCritiqueDialog by remember { mutableStateOf(false) }
   var showPolaroidDialog by remember { mutableStateOf(false) }
+  var showHistogramOverlay by remember { mutableStateOf(false) }
+  var isControlsVisible by remember { mutableStateOf(true) }
+
+  // Auto scroll filmstrip to selected page
+  LaunchedEffect(pagerState.currentPage) {
+    if (mediaList.isNotEmpty()) {
+      filmstripListState.animateScrollToItem(pagerState.currentPage)
+    }
+  }
 
   Box(
     modifier = modifier
@@ -113,6 +137,17 @@ fun MediaViewerScreen(
         modifier = Modifier
           .fillMaxSize()
           .pointerInput(Unit) {
+            detectTapGestures(
+              onDoubleTap = {
+                scale = if (scale > 1f) 1f else 2.5f
+                offset = Offset.Zero
+              },
+              onTap = {
+                isControlsVisible = !isControlsVisible
+              }
+            )
+          }
+          .pointerInput(Unit) {
             detectTransformGestures { _, pan, zoom, _ ->
               scale = (scale * zoom).coerceIn(1f, 4f)
               if (scale > 1f) {
@@ -131,7 +166,7 @@ fun MediaViewerScreen(
             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
             modifier = Modifier
               .fillMaxSize()
-              .padding(vertical = 60.dp)
+              .padding(vertical = 50.dp)
               .graphicsLayer(
                 scaleX = scale,
                 scaleY = scale,
@@ -143,7 +178,7 @@ fun MediaViewerScreen(
           Canvas(
             modifier = Modifier
               .fillMaxSize()
-              .padding(vertical = 60.dp)
+              .padding(vertical = 50.dp)
           ) {
             drawRect(
               brush = Brush.radialGradient(
@@ -194,11 +229,11 @@ fun MediaViewerScreen(
           }
         }
 
-        // Overlay Metadata Badges (DateStamp / Analog Roll / Border)
+        // Overlay Metadata Badges (DateStamp / Analog Roll)
         Row(
           modifier = Modifier
             .align(Alignment.BottomStart)
-            .padding(start = 16.dp, bottom = 84.dp),
+            .padding(start = 16.dp, bottom = 140.dp),
           horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
           if (item.isAnalogRollShot) {
@@ -236,169 +271,248 @@ fun MediaViewerScreen(
       }
     }
 
-    // 2. Top Header Bar with AI Critique Action
-    Row(
-      modifier = Modifier
-        .align(Alignment.TopCenter)
-        .fillMaxWidth()
-        .height(64.dp)
-        .background(Color.Black.copy(alpha = 0.6f))
-        .padding(horizontal = 12.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      IconButton(
-        onClick = { viewModel.navigateTo(AppScreen.GALLERY) },
-        modifier = Modifier.testTag("viewer_back_button")
+    // 2. Floating RGB Histogram Overlay (if enabled)
+    if (showHistogramOverlay) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(top = 74.dp, end = 16.dp)
+          .width(130.dp)
+          .clip(RoundedCornerShape(12.dp))
+          .background(Color.Black.copy(alpha = 0.8f))
+          .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+          .padding(8.dp)
       ) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-          contentDescription = "Back",
-          tint = Color.White
-        )
-      }
-
-      Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-          text = currentItem.fileName,
-          style = MaterialTheme.typography.titleMedium,
-          color = Color.White,
-          fontWeight = FontWeight.SemiBold
-        )
-        Text(
-          text = "${pagerState.currentPage + 1} of ${mediaList.size}",
-          style = MaterialTheme.typography.labelSmall,
-          color = Color.White.copy(alpha = 0.6f)
-        )
-      }
-
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        // AI Critique Trigger Button
-        Box(
-          modifier = Modifier
-            .testTag("button_ai_critique")
-            .clip(RoundedCornerShape(16.dp))
-            .background(AiCyan.copy(alpha = 0.25f))
-            .border(1.dp, AiCyan, RoundedCornerShape(16.dp))
-            .clickable {
-              showCritiqueDialog = true
-              viewModel.requestGeminiCritique(currentItem)
-            }
-            .padding(horizontal = 9.dp, vertical = 5.dp)
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(
-              imageVector = Icons.Default.AutoAwesome,
-              contentDescription = "AI Critique",
-              tint = AiCyan,
-              modifier = Modifier.size(14.dp)
-            )
-            Text(
-              text = "AI CRITIQUE",
-              style = MaterialTheme.typography.labelSmall,
-              color = Color.White,
-              fontWeight = FontWeight.Bold
-            )
-          }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text("RGB HISTOGRAM", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontFamily = FontFamily.Monospace), color = Color.Gray)
+          RgbHistogramView(modifier = Modifier.fillMaxWidth().height(48.dp))
         }
+      }
+    }
 
+    // 3. Top Header Bar
+    AnimatedVisibility(
+      visible = isControlsVisible,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier.align(Alignment.TopCenter)
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(64.dp)
+          .background(Color.Black.copy(alpha = 0.7f))
+          .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
         IconButton(
-          onClick = { viewModel.toggleFavorite(currentItem.id) },
-          modifier = Modifier.testTag("viewer_favorite_button")
+          onClick = { viewModel.navigateTo(AppScreen.GALLERY) },
+          modifier = Modifier.testTag("viewer_back_button")
         ) {
           Icon(
-            imageVector = if (currentItem.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-            contentDescription = "Favorite",
-            tint = if (currentItem.isFavorite) Color(0xFFE11D48) else Color.White
-          )
-        }
-        IconButton(
-          onClick = { showInfoSheet = true },
-          modifier = Modifier.testTag("viewer_info_button")
-        ) {
-          Icon(
-            imageVector = Icons.Default.Info,
-            contentDescription = "Info",
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back",
             tint = Color.White
           )
         }
-      }
-    }
 
-    // 3. Bottom Action Dock
-    Row(
-      modifier = Modifier
-        .align(Alignment.BottomCenter)
-        .fillMaxWidth()
-        .height(72.dp)
-        .background(Color.Black.copy(alpha = 0.85f))
-        .padding(horizontal = 24.dp),
-      horizontalArrangement = Arrangement.SpaceAround,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      // Edit Action
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-          .testTag("viewer_edit_button")
-          .clickable {
-            val targetScreen = if (currentItem.isVideo) AppScreen.VIDEO_EDITOR else AppScreen.PHOTO_EDITOR
-            viewModel.navigateTo(targetScreen, currentItem)
-          }
-      ) {
-        Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit", tint = HighDensityPrimaryContainer)
-        Text("Edit", style = MaterialTheme.typography.labelSmall, color = Color.White)
-      }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Text(
+            text = currentItem.fileName,
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+          )
+          Text(
+            text = "${pagerState.currentPage + 1} of ${mediaList.size} • ISO ${currentItem.iso} ${currentItem.shutterSpeed}",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = Color.White.copy(alpha = 0.7f)
+          )
+        }
 
-      // Share Action
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-          .testTag("viewer_share_button")
-          .clickable {
-            val sendIntent = Intent().apply {
-              action = Intent.ACTION_SEND
-              if (currentItem.uri != null) {
-                putExtra(Intent.EXTRA_STREAM, currentItem.uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-              } else {
-                putExtra(Intent.EXTRA_TEXT, "Shared from Spectra AI: ${currentItem.fileName}")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+          // AI Critique Button
+          Box(
+            modifier = Modifier
+              .testTag("button_ai_critique")
+              .clip(RoundedCornerShape(14.dp))
+              .background(AiCyan.copy(alpha = 0.25f))
+              .border(1.dp, AiCyan, RoundedCornerShape(14.dp))
+              .clickable {
+                showCritiqueDialog = true
+                viewModel.requestGeminiCritique(currentItem)
               }
-              type = if (currentItem.isVideo) "video/mp4" else "image/jpeg"
+              .padding(horizontal = 8.dp, vertical = 4.dp)
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+              Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = "AI Critique", tint = AiCyan, modifier = Modifier.size(13.dp))
+              Text("AI", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
             }
-            context.startActivity(Intent.createChooser(sendIntent, "Share Media"))
           }
-      ) {
-        Icon(imageVector = Icons.Default.Share, contentDescription = "Share", tint = Color.White)
-        Text("Share", style = MaterialTheme.typography.labelSmall, color = Color.White)
-      }
 
-      // Print Polaroid Action (for photos)
-      if (!currentItem.isVideo) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier
-            .testTag("viewer_print_polaroid_button")
-            .clickable { showPolaroidDialog = true }
-        ) {
-          Icon(imageVector = Icons.Default.CameraAlt, contentDescription = "Print Card", tint = Color(0xFFFBBF24))
-          Text("Print Card", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFBBF24))
+          // Histogram Toggle
+          IconButton(
+            onClick = { showHistogramOverlay = !showHistogramOverlay },
+            modifier = Modifier.size(34.dp)
+          ) {
+            Icon(imageVector = Icons.Default.GraphicEq, contentDescription = "Histogram", tint = if (showHistogramOverlay) AiCyan else Color.White)
+          }
+
+          // Favorite
+          IconButton(
+            onClick = { viewModel.toggleFavorite(currentItem.id) },
+            modifier = Modifier.size(34.dp).testTag("viewer_favorite_button")
+          ) {
+            Icon(
+              imageVector = if (currentItem.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+              contentDescription = "Favorite",
+              tint = if (currentItem.isFavorite) Color(0xFFE11D48) else Color.White
+            )
+          }
+
+          // Info Sheet
+          IconButton(
+            onClick = { showInfoSheet = true },
+            modifier = Modifier.size(34.dp).testTag("viewer_info_button")
+          ) {
+            Icon(imageVector = Icons.Default.Info, contentDescription = "Info", tint = Color.White)
+          }
         }
       }
+    }
 
-      // Delete Action
+    // 4. Bottom Controls: Filmstrip Scrubber + Action Dock
+    AnimatedVisibility(
+      visible = isControlsVisible,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier.align(Alignment.BottomCenter)
+    ) {
       Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-          .testTag("viewer_delete_button")
-          .clickable { viewModel.deleteMedia(currentItem.id) }
+          .fillMaxWidth()
+          .background(Color.Black.copy(alpha = 0.88f))
       ) {
-        Icon(imageVector = Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFFFB4AB))
-        Text("Delete", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFB4AB))
+        // Filmstrip Scrubber
+        LazyRow(
+          state = filmstripListState,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          itemsIndexed(mediaList) { index, item ->
+            val isCurrent = index == pagerState.currentPage
+            Box(
+              modifier = Modifier
+                .size(width = 46.dp, height = 46.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF1E1E28))
+                .border(
+                  width = if (isCurrent) 2.dp else 0.5.dp,
+                  color = if (isCurrent) HighDensityPrimary else Color.White.copy(alpha = 0.2f),
+                  shape = RoundedCornerShape(8.dp)
+                )
+                .clickable {
+                  coroutineScope.launch { pagerState.animateScrollToPage(index) }
+                }
+            ) {
+              if (item.uri != null) {
+                coil.compose.AsyncImage(
+                  model = item.uri,
+                  contentDescription = null,
+                  contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                  modifier = Modifier.fillMaxSize()
+                )
+              }
+              if (item.isVideo) {
+                Icon(
+                  imageVector = Icons.Default.PlayArrow,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(12.dp).align(Alignment.Center)
+                )
+              }
+            }
+          }
+        }
+
+        // Action Buttons Row
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .padding(horizontal = 20.dp),
+          horizontalArrangement = Arrangement.SpaceAround,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          // Edit Action
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+              .testTag("viewer_edit_button")
+              .clickable {
+                val targetScreen = if (currentItem.isVideo) AppScreen.VIDEO_EDITOR else AppScreen.PHOTO_EDITOR
+                viewModel.navigateTo(targetScreen, currentItem)
+              }
+          ) {
+            Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit", tint = HighDensityPrimaryContainer)
+            Text("Edit", style = MaterialTheme.typography.labelSmall, color = Color.White)
+          }
+
+          // Share Action
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+              .testTag("viewer_share_button")
+              .clickable {
+                val sendIntent = Intent().apply {
+                  action = Intent.ACTION_SEND
+                  if (currentItem.uri != null) {
+                    putExtra(Intent.EXTRA_STREAM, currentItem.uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                  } else {
+                    putExtra(Intent.EXTRA_TEXT, "Shared from Spectra AI: ${currentItem.fileName}")
+                  }
+                  type = if (currentItem.isVideo) "video/mp4" else "image/jpeg"
+                }
+                context.startActivity(Intent.createChooser(sendIntent, "Share Media"))
+              }
+          ) {
+            Icon(imageVector = Icons.Default.Share, contentDescription = "Share", tint = Color.White)
+            Text("Share", style = MaterialTheme.typography.labelSmall, color = Color.White)
+          }
+
+          // Print Polaroid Action (for photos)
+          if (!currentItem.isVideo) {
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              modifier = Modifier
+                .testTag("viewer_print_polaroid_button")
+                .clickable { showPolaroidDialog = true }
+            ) {
+              Icon(imageVector = Icons.Default.CameraAlt, contentDescription = "Print Card", tint = Color(0xFFFBBF24))
+              Text("Print Card", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFBBF24))
+            }
+          }
+
+          // Delete Action
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+              .testTag("viewer_delete_button")
+              .clickable { viewModel.deleteMedia(currentItem.id) }
+          ) {
+            Icon(imageVector = Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFFFB4AB))
+            Text("Delete", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFB4AB))
+          }
+        }
       }
     }
 
-    // 4. EXIF & AI Telemetry Bottom Sheet
+    // 5. EXIF & AI Telemetry Bottom Sheet
     if (showInfoSheet) {
       val filter = FilmFilterRepository.getFilterById(currentItem.filterId)
       ModalBottomSheet(
@@ -448,23 +562,14 @@ fun MediaViewerScreen(
             Box(
               modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF181824))
-                .border(1.dp, AiCyan.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(12.dp))
+                .background(HighDensityPrimaryContainer.copy(alpha = 0.2f))
+                .border(1.dp, HighDensityPrimary, RoundedCornerShape(12.dp))
                 .padding(12.dp)
             ) {
               Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                  text = "GEMINI AI DIRECTOR CRITIQUE",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = AiCyan,
-                  fontWeight = FontWeight.Bold
-                )
-                Text(
-                  text = currentItem.geminiCritique,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = Color.White
-                )
+                Text("GEMINI DIRECTOR CRITIQUE", style = MaterialTheme.typography.labelSmall, color = HighDensityPrimary, fontWeight = FontWeight.Bold)
+                Text(currentItem.geminiCritique, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
               }
             }
           }
@@ -474,16 +579,18 @@ fun MediaViewerScreen(
       }
     }
 
-    // 5. Gemini AI Critique Dialog
+    // 6. AI Critique Dialog
+    val critiqueResult = viewModel.uiState.collectAsState().value.currentCritiqueResult
+    val isCritiqueLoading = viewModel.uiState.collectAsState().value.aiCritiqueLoading
     if (showCritiqueDialog) {
       AiCritiqueDialog(
-        isLoading = uiState.aiCritiqueLoading,
-        critique = uiState.currentCritiqueResult,
+        isLoading = isCritiqueLoading,
+        critique = critiqueResult,
         onDismiss = { showCritiqueDialog = false }
       )
     }
 
-    // 6. Instant Polaroid Card Export Dialog
+    // 7. Instant Polaroid Card Export Dialog
     if (showPolaroidDialog) {
       com.example.ui.components.InstantPolaroidCardExportDialog(
         mediaItem = currentItem,

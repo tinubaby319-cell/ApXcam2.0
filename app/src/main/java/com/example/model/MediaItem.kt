@@ -53,13 +53,32 @@ data class EditInstruction(
   val filterIntensity: Float = 0.75f,
   val cropRatio: String = "Original",
   val rotationDegrees: Float = 0f,
+  val straightenAngle: Float = 0f,
+  val flipHorizontal: Boolean = false,
+  val flipVertical: Boolean = false,
   val autoEnhanceApplied: Boolean = false,
   val aiRelightPreset: String? = null,
   val aiSkyEnhanced: Boolean = false,
   val blemishCleanCount: Int = 0,
   val dateStamp: DateStampStyle = DateStampStyle.OFF,
   val frameBorder: FilmFrameBorder = FilmFrameBorder.NONE,
-  val anamorphicFlare: Boolean = false
+  val anamorphicFlare: Boolean = false,
+  // HSL Color Tuning
+  val hslHueShift: Float = 0f,
+  val hslSatShift: Float = 0f,
+  val hslLumShift: Float = 0f,
+  val activeHslColor: String = "Orange",
+  // Tone Curves
+  val curveShadows: Float = 0f,
+  val curveMidtones: Float = 0f,
+  val curveHighlights: Float = 0f,
+  // Split Toning
+  val splitHighlightsHue: Float = 40f,
+  val splitHighlightsSat: Float = 0f,
+  val splitShadowsHue: Float = 210f,
+  val splitShadowsSat: Float = 0f,
+  // Pro Watermark Stamp
+  val watermarkStyle: String = "NONE" // NONE, SHOT_ON_SPECTRA, HASSELBLAD_BAR, SIGNATURE
 )
 
 data class ProSettings(

@@ -612,6 +612,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun batchDeleteMedia(itemIds: Set<String>) {
+    viewModelScope.launch {
+      itemIds.forEach { id ->
+        repository.deleteMedia(id)
+      }
+    }
+  }
+
+  fun batchFavoriteMedia(itemIds: Set<String>, makeFavorite: Boolean) {
+    viewModelScope.launch {
+      val items = mediaList.value.filter { it.id in itemIds }
+      items.forEach { item ->
+        if (item.isFavorite != makeFavorite) {
+          repository.toggleFavorite(item.id)
+        }
+      }
+    }
+  }
+
+  fun batchApplyFilter(itemIds: Set<String>, filterId: String) {
+    viewModelScope.launch {
+      val items = mediaList.value.filter { it.id in itemIds }
+      items.forEach { item ->
+        val updated = item.editInstructions.copy(filterId = filterId)
+        repository.updateEditInstructions(item.id, updated)
+      }
+    }
+  }
+
   fun saveEditInstruction(itemId: String, edits: EditInstruction, onComplete: () -> Unit = {}) {
     repository.updateEditInstructions(itemId, edits)
     val item = _uiState.value.editingMediaItem
