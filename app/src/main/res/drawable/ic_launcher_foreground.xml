@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Camera Body Silhouette -->
+    <path
+        android:fillColor="#EADDFF"
+        android:pathData="M32,38 L40,30 L68,30 L76,38 L84,38 C86.2,38 88,39.8 88,42 L88,74 C88,76.2 86.2,78 84,78 L24,78 C21.8,78 20,76.2 20,74 L20,42 C20,39.8 21.8,38 24,38 Z" />
+    <!-- Outer Lens Ring -->
+    <path
+        android:fillColor="#21005D"
+        android:pathData="M54,58m-20,0a20,20 0,1,1 40,0a20,20 0,1,1 -40,0" />
+    <!-- Inner Lens Glass Element with AI Cyan Glow -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M54,58m-12,0a12,12 0,1,1 24,0a12,12 0,1,1 -24,0" />
+    <!-- Lens Highlight Pupil -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,54m-4,0a4,4 0,1,1 8,0a4,4 0,1,1 -8,0" />
+</vector>

@@ -1,0 +1,6 @@
+{
+  "name": "Spectra AI",
+  "description": "AI-powered professional camera ecosystem with computational photography, film engine, live filters, pro video & photo studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
