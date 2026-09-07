@@ -15,7 +15,8 @@ android {
 
   defaultConfig {
     applicationId = "com.aistudio.spectracam.kxmpzq"
-    minSdk = 24
+    // AndroidX Activity 1.10 and CameraX 1.5 support API 23; keep the app installable on Android 6.0+.
+    minSdk = 23
     targetSdk = 36
     versionCode = 1
     versionName = "1.0"
